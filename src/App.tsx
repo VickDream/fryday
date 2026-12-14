@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Cart } from './components/Cart'
-import { Configurator } from './components/Configurator'
-import { ProductCard } from './components/ProductCard'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Cart } from "./components/Cart";
+import { Configurator } from "./components/Configurator";
+import { ProductCard } from "./components/ProductCard";
 import {
   Checker,
   IconArrow,
@@ -13,93 +13,142 @@ import {
 } from './components/icons'
 import { BUSINESS, money } from './data/config'
 import { CATEGORIES, MAX_SAUCES, PRODUCTS, SAUCES, type CategoryId, type Product } from './data/menu'
+import { fetchMenuSnapshot, REFRESH_MS, normalizeText, type MenuSnapshot } from './data/sheets'
 import { useCountUp, useLocalStorage } from './hooks'
 import { makeFolio, whatsappUrl } from './lib/order'
 import type { CartItem, DiningMode, Order } from './types'
 import './App.css'
 
-type Phase = 'cart' | 'checkout' | 'done'
+type Phase = "cart" | "checkout" | "done";
 
 export default function App() {
-  const [items, setItems] = useLocalStorage<CartItem[]>('fryday.cart.v1', [])
-  const [cartOpen, setCartOpen] = useState(false)
-  const [phase, setPhase] = useState<Phase>('cart')
-  const [confirmation, setConfirmation] = useState<{ folio: string; waUrl: string; total: number } | null>(
-    null,
-  )
-  const [picked, setPicked] = useState<Product | null>(null)
-  const [editing, setEditing] = useState<CartItem | null>(null)
-  const [defaultMode, setDefaultMode] = useState<DiningMode>('aqui')
-  const [activeCat, setActiveCat] = useState<CategoryId>('bowls')
-  const [pulse, setPulse] = useState(false)
-  const menuRef = useRef<HTMLElement | null>(null)
+  const [items, setItems] = useLocalStorage<CartItem[]>("fryday.cart.v1", []);
+  const [catalog, setCatalog] = useState<MenuSnapshot>({ products: PRODUCTS, sauces: SAUCES.map((name, index) => ({ id: `sauce-${index}`, name, price: 0, available: true })), toppings: [], syrups: [], extras: [], loadedProductSheets: 0, loadedSauces: false });
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [availabilityNotice, setAvailabilityNotice] = useState("");
+  const [cartOpen, setCartOpen] = useState(false);
+  const [phase, setPhase] = useState<Phase>("cart");
+  const [confirmation, setConfirmation] = useState<{
+    folio: string;
+    waUrl: string;
+    total: number;
+  } | null>(null);
+  const [picked, setPicked] = useState<Product | null>(null);
+  const [editing, setEditing] = useState<CartItem | null>(null);
+  const [defaultMode, setDefaultMode] = useState<DiningMode>("aqui");
+  const [activeCat, setActiveCat] = useState<CategoryId>("bowls");
+  const [pulse, setPulse] = useState(false);
+  const menuRef = useRef<HTMLElement | null>(null);
 
-  const count = items.reduce((s, i) => s + i.qty, 0)
-  const total = items.reduce((s, i) => s + i.total, 0)
-  const animatedTotal = useCountUp(total)
-  const animatedCount = useCountUp(count, 260)
+  const count = items.reduce((s, i) => s + i.qty, 0);
+  const total = items.reduce((s, i) => s + i.total, 0);
+  const animatedTotal = useCountUp(total);
+  const animatedCount = useCountUp(count, 260);
 
   useEffect(() => {
-    if (count === 0) return
-    const start = window.setTimeout(() => setPulse(true), 0)
-    const end = window.setTimeout(() => setPulse(false), 460)
-    return () => {
-      window.clearTimeout(start)
-      window.clearTimeout(end)
+    let active = true;
+    let controller: AbortController | null = null;
+    const sync = async () => {
+      controller?.abort(); controller = new AbortController();
+      try { const snapshot = await fetchMenuSnapshot(controller.signal); if (!active) return; setCatalog(snapshot); if (snapshot.loadedProductSheets || snapshot.loadedSauces) setCatalogReady(true); } catch { /* Keep the latest usable menu while offline. */ }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void sync(); };
+    void sync();
+    const timer = window.setInterval(() => void sync(), REFRESH_MS);
+    window.addEventListener("online", sync); document.addEventListener("visibilitychange", onVisible);
+    return () => { active = false; controller?.abort(); window.clearInterval(timer); window.removeEventListener("online", sync); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
+
+  useEffect(() => {
+    if (!catalogReady) return;
+    const productsById = new Map(catalog.products.map((product) => [product.id, product]));
+    const optionsByName = new Map<string, { available: boolean; price: number }>();
+    for (const option of [...catalog.sauces, ...catalog.toppings, ...catalog.extras]) optionsByName.set(normalizeText(option.name), { available: option.available !== false, price: option.price });
+    for (const product of catalog.products) for (const group of product.groups ?? []) for (const option of group.choices) optionsByName.set(normalizeText(option.name), { available: option.available !== false, price: option.price });
+    const next = items.flatMap((item) => {
+      const product = productsById.get(item.productId);
+      if (!product || product.available === false) return [];
+      const sauces = item.sauces.filter((name) => optionsByName.get(normalizeText(name))?.available !== false);
+      const options = item.options.filter((name) => optionsByName.get(normalizeText(name))?.available !== false);
+      const optionPrices = Object.fromEntries(options.map((name) => [name, optionsByName.get(normalizeText(name))?.price ?? item.optionPrices?.[name] ?? 0]));
+      const split = sauces.length && item.sauceMode === "seccionadas" ? BUSINESS.splitSauceExtra : 0;
+      const extraPrice = Object.values(optionPrices).reduce((sum, price) => sum + price, 0) + split;
+      const unitPrice = product.price + extraPrice;
+      return [{ ...item, name: product.name, basePrice: product.price, sauces, sauceLabel: sauces.length ? `${sauces.join(" + ")} (${item.sauceMode === "mixtas" ? "revueltas" : item.sauceMode === "aparte" ? "aparte, en recipiente separado" : "por secciones"})` : "", options, optionPrices, extraPrice, unitPrice, total: unitPrice * item.qty }];
+    });
+    if (JSON.stringify(next) !== JSON.stringify(items)) {
+      window.setTimeout(() => {
+        setItems(next);
+        setAvailabilityNotice("Se actualizó tu pedido por cambios de disponibilidad o precio.");
+        window.setTimeout(() => setAvailabilityNotice(""), 5000);
+        if (items.length && !next.length) { setCartOpen(false); setPhase("cart"); }
+      }, 0);
     }
-  }, [count])
+  }, [catalog, catalogReady, items, setItems]);
+
+  useEffect(() => {
+    if (count === 0) return;
+    const start = window.setTimeout(() => setPulse(true), 0);
+    const end = window.setTimeout(() => setPulse(false), 460);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(end);
+    };
+  }, [count]);
 
   // Bloquea el scroll del body mientras el carrito está abierto
   useEffect(() => {
-    if (!cartOpen) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    if (!cartOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prev
-    }
-  }, [cartOpen])
+      document.body.style.overflow = prev;
+    };
+  }, [cartOpen]);
 
   // Resalta la categoría visible al hacer scroll
   useEffect(() => {
-    const sections = CATEGORIES.map((c) => document.getElementById(`cat-${c.id}`)).filter(
-      Boolean,
-    ) as HTMLElement[]
+    const sections = CATEGORIES.map((c) =>
+      document.getElementById(`cat-${c.id}`),
+    ).filter(Boolean) as HTMLElement[];
     const io = new IntersectionObserver(
       (entries) => {
         const visible = entries
           .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
-        if (visible) setActiveCat(visible.target.id.replace('cat-', '') as CategoryId)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible)
+          setActiveCat(visible.target.id.replace("cat-", "") as CategoryId);
       },
-      { rootMargin: '-40% 0px -50% 0px' },
-    )
-    sections.forEach((s) => io.observe(s))
-    return () => io.disconnect()
-  }, [])
+      { rootMargin: "-40% 0px -50% 0px" },
+    );
+    sections.forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, []);
 
   const openPicker = useCallback((p: Product) => {
-    setEditing(null)
-    setPicked(p)
-  }, [])
+    if (p.available === false) return;
+    setEditing(null);
+    setPicked(p);
+  }, []);
 
   const openEdit = useCallback((item: CartItem) => {
-    const p = PRODUCTS.find((pr) => pr.id === item.productId)
-    if (!p) return
-    setEditing(item)
-    setPicked(p)
-    setCartOpen(false)
-  }, [])
+    const p = catalog.products.find((pr) => pr.id === item.productId);
+    if (!p) return;
+    setEditing(item);
+    setPicked(p);
+    setCartOpen(false);
+  }, [catalog.products]);
 
   const closePicker = useCallback(() => {
-    setPicked(null)
-    setEditing(null)
-  }, [])
+    setPicked(null);
+    setEditing(null);
+  }, []);
 
   const confirmItem = useCallback(
     (item: CartItem) => {
       setItems((prev) => {
         if (editing) {
-          return prev.map((i) => (i.uid === item.uid ? item : i))
+          return prev.map((i) => (i.uid === item.uid ? item : i));
         }
         const same = prev.find(
           (i) =>
@@ -108,53 +157,60 @@ export default function App() {
             i.sauceMode === item.sauceMode &&
             i.note === item.note &&
             i.sauceLabel === item.sauceLabel &&
-            i.options.join('|') === item.options.join('|'),
-        )
+            i.options.join("|") === item.options.join("|"),
+        );
         if (same) {
           return prev.map((i) =>
             i.uid === same.uid
-              ? { ...i, qty: i.qty + item.qty, total: i.unitPrice * (i.qty + item.qty) }
+              ? {
+                  ...i,
+                  qty: i.qty + item.qty,
+                  total: i.unitPrice * (i.qty + item.qty),
+                }
               : i,
-          )
+          );
         }
-        return [...prev, item]
-      })
-      setPicked(null)
-      setEditing(null)
+        return [...prev, item];
+      });
+      setPicked(null);
+      setEditing(null);
     },
     [editing, setItems],
-  )
+  );
 
   const changeQty = (uid: string, delta: number) => {
     setItems((prev) =>
       prev
         .map((i) =>
-          i.uid === uid ? { ...i, qty: i.qty + delta, total: i.unitPrice * (i.qty + delta) } : i,
+          i.uid === uid
+            ? { ...i, qty: i.qty + delta, total: i.unitPrice * (i.qty + delta) }
+            : i,
         )
         .filter((i) => i.qty > 0),
-    )
-  }
+    );
+  };
 
-  const removeItem = (uid: string) => setItems((prev) => prev.filter((i) => i.uid !== uid))
+  const removeItem = (uid: string) =>
+    setItems((prev) => prev.filter((i) => i.uid !== uid));
 
   const clearItems = () => {
-    setItems([])
-    setConfirmation(null)
-    setPhase('cart')
-    setCartOpen(false)
-  }
+    setItems([]);
+    setConfirmation(null);
+    setPhase("cart");
+    setCartOpen(false);
+  };
 
   const handleCheckout = (data: {
-    customer: string
-    phone: string
-    mode: DiningMode
-    notes: string
+    customer: string;
+    phone: string;
+    mode: DiningMode;
+    notes: string;
   }) => {
-    const modes = new Set(items.map((i) => i.mode))
+    const modes = new Set(items.map((i) => i.mode));
     const order: Order = {
       customer: data.customer,
       phone: data.phone,
-      mode: modes.size === 1 ? data.mode : 'mixto',
+      mode: modes.size === 1 ? data.mode : "mixto",
       notes: data.notes,
       items,
       subtotal: total,
@@ -162,31 +218,31 @@ export default function App() {
       total,
       folio: makeFolio(),
       createdAt: new Date(),
-    }
-    const url = whatsappUrl(order)
-    setConfirmation({ folio: order.folio, waUrl: url, total })
-    setPhase('done')
-    window.open(url, '_blank', 'noopener,noreferrer')
-  }
+    };
+    const url = whatsappUrl(order);
+    setConfirmation({ folio: order.folio, waUrl: url, total });
+    setPhase("done");
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   const openCart = (mode?: DiningMode) => {
-    if (mode) setDefaultMode(mode)
-    setPhase('cart')
-    setCartOpen(true)
-  }
+    if (mode) setDefaultMode(mode);
+    setPhase("cart");
+    setCartOpen(true);
+  };
 
   const scrollToMenu = () => {
-    menuRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+    menuRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const grouped = useMemo(
     () =>
       CATEGORIES.map((c) => ({
         ...c,
-        products: PRODUCTS.filter((p) => p.category === c.id),
+        products: catalog.products.filter((p) => p.category === c.id),
       })),
-    [],
-  )
+    [catalog.products],
+  );
 
   return (
     <>
@@ -205,7 +261,7 @@ export default function App() {
             <a href="#como-pedir">Cómo pedir</a>
           </nav>
           <button
-            className={`cartBtn ${pulse ? 'is-pulsing' : ''}`}
+            className={`cartBtn ${pulse ? "is-pulsing" : ""}`}
             onClick={() => openCart()}
             aria-label={`Abrir pedido, ${count} artículos`}
           >
@@ -238,16 +294,22 @@ export default function App() {
                 <span className="hero__titleAccent">y salsa.</span>
               </h1>
               <p className="hero__sub">
-                Arma tu pedido desde la web: elige bowl o sándwich, hasta{' '}
-                <strong>{MAX_SAUCES} salsas</strong> revueltas o por secciones, y mándalo directo a
-                nuestra cocina.
+                Arma tu pedido desde la web: elige tu platillo y de 1 a{" "}
+                <strong>{MAX_SAUCES} salsas</strong>, revueltas, por secciones o aparte,
+                y mándalo directo a nuestra cocina.
               </p>
               <div className="hero__actions">
-                <button className="btn btn--primary hero__cta" onClick={scrollToMenu}>
+                <button
+                  className="btn btn--primary hero__cta"
+                  onClick={scrollToMenu}
+                >
                   Ver el menú
                   <IconArrow width={18} height={18} />
                 </button>
-                <button className="btn btn--ghost hero__ghost" onClick={() => openCart('llevar')}>
+                <button
+                  className="btn btn--ghost hero__ghost"
+                  onClick={() => openCart("llevar")}
+                >
                   <IconBag width={18} height={18} />
                   Pedir para llevar
                 </button>
@@ -257,7 +319,8 @@ export default function App() {
                   <IconPlate width={16} height={16} /> Comer aquí o para llevar
                 </li>
                 <li>
-                  <IconWhatsApp width={16} height={16} /> Confirmación por WhatsApp
+                  <IconWhatsApp width={16} height={16} /> Confirmación por
+                  WhatsApp
                 </li>
               </ul>
             </div>
@@ -272,7 +335,7 @@ export default function App() {
                 <span className="hero__dip hero__dip--3" />
               </div>
               <div className="hero__sticker hero__sticker--1">
-                <strong>{SAUCES.length}</strong>
+                <strong>{catalog.sauces.length}</strong>
                 <span>salsas</span>
               </div>
               <div className="hero__sticker hero__sticker--2">
@@ -287,13 +350,15 @@ export default function App() {
         {/* ── Marquee de salsas ────────────────────────── */}
         <div className="marquee" aria-hidden>
           <div className="marquee__track">
-            {[...SAUCES, ...SAUCES].map((s, i) => (
-              <span key={`${s}-${i}`} className="marquee__item">
+            {[...catalog.sauces, ...catalog.sauces].map((s, i) => (
+              <span key={`${s.id}-${i}`} className="marquee__item">
                 <span
                   className="marquee__dot"
-                  style={{ '--hue': `${(i * 29) % 360}` } as React.CSSProperties}
+                  style={
+                    { "--hue": `${(i * 29) % 360}` } as React.CSSProperties
+                  }
                 />
-                {s}
+                {s.name}
               </span>
             ))}
           </div>
@@ -305,7 +370,8 @@ export default function App() {
             <span className="kicker menu__kicker">El menú</span>
             <h2 className="menu__title display">Elige y arma tu pedido</h2>
             <p className="menu__sub">
-              Todos los precios en pesos. Toca un platillo para elegir servicio, extras y salsas.
+              Todos los precios en pesos. Toca un platillo para elegir servicio,
+              extras y salsas.
             </p>
           </header>
 
@@ -314,7 +380,7 @@ export default function App() {
               <a
                 key={c.id}
                 href={`#cat-${c.id}`}
-                className={`catTab ${activeCat === c.id ? 'is-active' : ''}`}
+                className={`catTab ${activeCat === c.id ? "is-active" : ""}`}
               >
                 <span aria-hidden>{c.emoji}</span>
                 {c.name}
@@ -334,7 +400,12 @@ export default function App() {
               </div>
               <div className="grid">
                 {cat.products.map((p, i) => (
-                  <ProductCard key={p.id} product={p} index={i} onPick={openPicker} />
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    index={i}
+                    onPick={openPicker}
+                  />
                 ))}
               </div>
             </div>
@@ -344,22 +415,29 @@ export default function App() {
         {/* ── Salsas ───────────────────────────────────── */}
         <section className="saucesSection" id="salsas">
           <div className="saucesSection__head">
-            <span className="kicker saucesSection__kicker">La barra de salsas</span>
+            <span className="kicker saucesSection__kicker">
+              La barra de salsas
+            </span>
             <h2 className="display">Hasta {MAX_SAUCES} · como tú quieras</h2>
             <p>
-              Pide tus salsas <strong>todas revueltas</strong> o{' '}
-              <strong>separadas por secciones</strong> para mojar cada bocado a tu gusto.
+              Elige de 1 a <strong>{MAX_SAUCES} salsas</strong>: revueltas,
+              <strong> por secciones</strong> o en un recipiente aparte.
             </p>
           </div>
           <div className="sauceCloud">
-            {SAUCES.map((s, i) => (
+            {catalog.sauces.map((s, i) => (
               <span
-                key={s}
-                className="saucePill"
-                style={{ '--hue': `${(i * 31) % 360}`, '--i': i } as React.CSSProperties}
+                key={s.id}
+                className={`saucePill ${s.available === false ? "is-unavailable" : ""}`}
+                style={
+                  {
+                    "--hue": `${(i * 31) % 360}`,
+                    "--i": i,
+                  } as React.CSSProperties
+                }
               >
                 <span className="saucePill__dot" />
-                {s}
+                {s.name}{s.available === false && <small> · Agotado</small>}
               </span>
             ))}
           </div>
@@ -372,14 +450,31 @@ export default function App() {
               <p>Todas tus salsas mezcladas en una sola explosión de sabor.</p>
             </div>
             <div className="sauceMode">
-              <span className="sauceMode__glyph sauceMode__glyph--split" aria-hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+              <span
+                className="sauceMode__glyph sauceMode__glyph--split"
+                aria-hidden
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
                   <circle cx="12" cy="12" r="8" />
                   <path d="M12 4v16M4 12h16" />
                 </svg>
               </span>
               <h3>Por secciones</h3>
-              <p>Cada salsa en su espacio del plato, numeradas para no fallar.</p>
+              <p>
+                Cada salsa en su espacio del plato, numeradas para no fallar.
+              </p>
+            </div>
+            <div className="sauceMode">
+              <span className="sauceMode__glyph" aria-hidden>
+                <IconBag width={22} height={22} />
+              </span>
+              <h3>Aparte</h3>
+              <p>Servidas en un recipiente separado.</p>
             </div>
           </div>
         </section>
@@ -393,21 +488,21 @@ export default function App() {
           <ol className="how__steps">
             {[
               {
-                n: '01',
-                t: 'Arma tu pedido',
-                d: 'Elige tus bowls, si es para aquí o para llevar y personaliza con extras.',
+                n: "01",
+                t: "Arma tu pedido",
+                d: "Elige tus bowls, si es para aquí o para llevar y personaliza con extras.",
                 Icon: IconPlate,
               },
               {
-                n: '02',
-                t: 'Escoge tus salsas',
-                d: `Hasta ${MAX_SAUCES} salsas: revueltas o por secciones, tú mandas.`,
+                n: "02",
+                t: "Escoge tus salsas",
+                d: `Hasta ${MAX_SAUCES} salsas: revueltas, por secciones o aparte, tú mandas.`,
                 Icon: IconSparkle,
               },
               {
-                n: '03',
-                t: 'Envía por WhatsApp',
-                d: 'Tu cuenta se arma aquí mismo. Confirmas por WhatsApp y pagas al recibir.',
+                n: "03",
+                t: "Envía por WhatsApp",
+                d: "Tu cuenta se arma aquí mismo. Confirmas por WhatsApp y pagas al recibir.",
                 Icon: IconWhatsApp,
               },
             ].map(({ n, t, d, Icon }) => (
@@ -444,7 +539,11 @@ export default function App() {
           </div>
           <div className="info__card info__card--accent">
             <span className="info__label">¿Dudas del pedido?</span>
-            <a href={`https://wa.me/${BUSINESS.whatsapp}`} target="_blank" rel="noopener noreferrer">
+            <a
+              href={`https://wa.me/${BUSINESS.whatsapp}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <IconWhatsApp width={18} height={18} /> {BUSINESS.phoneDisplay}
             </a>
           </div>
@@ -472,7 +571,7 @@ export default function App() {
 
       {/* ── Barra flotante móvil ───────────────────────── */}
       <button
-        className={`mobileBar ${count > 0 && !cartOpen ? 'is-visible' : ''} ${pulse ? 'is-pulsing' : ''}`}
+        className={`mobileBar ${count > 0 && !cartOpen ? "is-visible" : ""} ${pulse ? "is-pulsing" : ""}`}
         onClick={() => openCart()}
         aria-hidden={count === 0}
         tabIndex={count === 0 ? -1 : 0}
@@ -487,16 +586,22 @@ export default function App() {
           product={picked}
           defaultMode={defaultMode}
           initial={editing ?? undefined}
+          sauces={catalog.sauces}
+          toppings={catalog.toppings}
+          extras={catalog.extras}
           onClose={closePicker}
           onConfirm={confirmItem}
         />
       )}
+
+      {availabilityNotice && <div className="availability-toast" role="status">{availabilityNotice}</div>}
 
       <Cart
         open={cartOpen}
         phase={phase}
         confirmation={confirmation}
         items={items}
+        products={catalog.products}
         onClose={() => setCartOpen(false)}
         onPhase={setPhase}
         onQty={changeQty}
@@ -506,5 +611,5 @@ export default function App() {
         onCheckout={handleCheckout}
       />
     </>
-  )
+  );
 }

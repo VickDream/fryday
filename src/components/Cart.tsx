@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BUSINESS, money } from '../data/config'
-import { PRODUCTS } from '../data/menu'
+import type { Product } from '../data/menu'
 import { modeLabel } from '../lib/order'
 import { IconClose, IconMinus, IconPlus, IconTrash, IconWhatsApp } from './icons'
 import type { CartItem } from '../types'
@@ -19,6 +19,7 @@ type Props = {
   phase: 'cart' | 'checkout' | 'done'
   confirmation?: { folio: string; waUrl: string; total: number } | null
   items: CartItem[]
+  products: Product[]
   onClose: () => void
   onPhase: (phase: 'cart' | 'checkout') => void
   onQty: (uid: string, delta: number) => void
@@ -33,6 +34,7 @@ export function Cart({
   phase,
   confirmation,
   items,
+  products,
   onClose,
   onPhase,
   onQty,
@@ -176,7 +178,7 @@ export function Cart({
                     {item.sauces.length > 0 ? (
                       <p className="line__sauces">
                         <span className="line__sauceLabel">
-                          {item.sauceMode === 'mixtas' ? 'Mezcla' : 'Secciones'}
+                          {item.sauceMode === 'mixtas' ? 'Mezcla' : item.sauceMode === 'aparte' ? 'Aparte' : 'Secciones'}
                         </span>
                         {item.sauces.map((s, i) => (
                           <span className="line__sauce" key={s}>
@@ -186,7 +188,7 @@ export function Cart({
                         ))}
                       </p>
                     ) : (
-                      PRODUCTS.find((p) => p.id === item.productId)?.sauces !== false && (
+                      products.find((p) => p.id === item.productId)?.sauces !== false && (
                         <p className="line__sauces">
                           <span className="line__sauce line__sauce--none">Sin salsa</span>
                         </p>

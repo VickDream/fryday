@@ -17,7 +17,7 @@ function itemLines(item: CartItem) {
   lines.push(`   Servicio: ${modeLabel(item.mode)}`)
   if (item.options.length) lines.push(`   Extras: ${item.options.join(', ')}`)
   if (item.sauces.length) {
-    const how = item.sauceMode === 'mixtas' ? 'revueltas' : 'seccionadas / por partes'
+    const how = item.sauceMode === 'mixtas' ? 'revueltas' : item.sauceMode === 'aparte' ? 'aparte, en recipiente separado' : 'seccionadas / por partes'
     lines.push(`   Salsas (${item.sauces.length}/4, ${how}): ${item.sauces.join(' + ')}`)
   } else {
     lines.push('   Salsas: sin salsa')
