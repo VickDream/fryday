@@ -10,20 +10,46 @@ import {
   IconPlate,
   IconSparkle,
   IconWhatsApp,
-} from './components/icons'
-import { BUSINESS, money } from './data/config'
-import { CATEGORIES, MAX_SAUCES, PRODUCTS, SAUCES, type CategoryId, type Product } from './data/menu'
-import { fetchMenuSnapshot, REFRESH_MS, normalizeText, type MenuSnapshot } from './data/sheets'
-import { useCountUp, useLocalStorage } from './hooks'
-import { makeFolio, whatsappUrl } from './lib/order'
-import type { CartItem, DiningMode, Order } from './types'
-import './App.css'
+} from "./components/icons";
+import { BUSINESS, money } from "./data/config";
+import {
+  CATEGORIES,
+  MAX_SAUCES,
+  PRODUCTS,
+  SAUCES,
+  type CategoryId,
+  type Product,
+} from "./data/menu";
+import {
+  DEFAULT_EXTRAS,
+  fetchMenuSnapshot,
+  REFRESH_MS,
+  normalizeText,
+  type MenuSnapshot,
+} from "./data/sheets";
+import { useCountUp, useLocalStorage } from "./hooks";
+import { makeFolio, whatsappUrl } from "./lib/order";
+import type { CartItem, DiningMode, Order } from "./types";
+import "./App.css";
 
 type Phase = "cart" | "checkout" | "done";
 
 export default function App() {
   const [items, setItems] = useLocalStorage<CartItem[]>("fryday.cart.v1", []);
-  const [catalog, setCatalog] = useState<MenuSnapshot>({ products: PRODUCTS, sauces: SAUCES.map((name, index) => ({ id: `sauce-${index}`, name, price: 0, available: true })), toppings: [], syrups: [], extras: [], loadedProductSheets: 0, loadedSauces: false });
+  const [catalog, setCatalog] = useState<MenuSnapshot>({
+    products: PRODUCTS,
+    sauces: SAUCES.map((name, index) => ({
+      id: `sauce-${index}`,
+      name,
+      price: 0,
+      available: true,
+    })),
+    toppings: [],
+    syrups: [],
+    extras: DEFAULT_EXTRAS,
+    loadedProductSheets: 0,
+    loadedSauces: false,
+  });
   const [catalogReady, setCatalogReady] = useState(false);
   const [availabilityNotice, setAvailabilityNotice] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
@@ -49,39 +75,112 @@ export default function App() {
     let active = true;
     let controller: AbortController | null = null;
     const sync = async () => {
-      controller?.abort(); controller = new AbortController();
-      try { const snapshot = await fetchMenuSnapshot(controller.signal); if (!active) return; setCatalog(snapshot); if (snapshot.loadedProductSheets || snapshot.loadedSauces) setCatalogReady(true); } catch { /* Keep the latest usable menu while offline. */ }
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const snapshot = await fetchMenuSnapshot(controller.signal);
+        if (!active) return;
+        setCatalog(snapshot);
+        if (snapshot.loadedProductSheets || snapshot.loadedSauces)
+          setCatalogReady(true);
+      } catch {
+        /* Keep the latest usable menu while offline. */
+      }
     };
-    const onVisible = () => { if (document.visibilityState === "visible") void sync(); };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
     void sync();
     const timer = window.setInterval(() => void sync(), REFRESH_MS);
-    window.addEventListener("online", sync); document.addEventListener("visibilitychange", onVisible);
-    return () => { active = false; controller?.abort(); window.clearInterval(timer); window.removeEventListener("online", sync); document.removeEventListener("visibilitychange", onVisible); };
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   useEffect(() => {
     if (!catalogReady) return;
-    const productsById = new Map(catalog.products.map((product) => [product.id, product]));
-    const optionsByName = new Map<string, { available: boolean; price: number }>();
-    for (const option of [...catalog.sauces, ...catalog.toppings, ...catalog.extras]) optionsByName.set(normalizeText(option.name), { available: option.available !== false, price: option.price });
-    for (const product of catalog.products) for (const group of product.groups ?? []) for (const option of group.choices) optionsByName.set(normalizeText(option.name), { available: option.available !== false, price: option.price });
+    const productsById = new Map(
+      catalog.products.map((product) => [product.id, product]),
+    );
+    const optionsByName = new Map<
+      string,
+      { available: boolean; price: number }
+    >();
+    for (const option of [
+      ...catalog.sauces,
+      ...catalog.toppings,
+      ...catalog.extras,
+    ])
+      optionsByName.set(normalizeText(option.name), {
+        available: option.available !== false,
+        price: option.price,
+      });
+    for (const product of catalog.products)
+      for (const group of product.groups ?? [])
+        for (const option of group.choices)
+          optionsByName.set(normalizeText(option.name), {
+            available: option.available !== false,
+            price: option.price,
+          });
     const next = items.flatMap((item) => {
       const product = productsById.get(item.productId);
       if (!product || product.available === false) return [];
-      const sauces = item.sauces.filter((name) => optionsByName.get(normalizeText(name))?.available !== false);
-      const options = item.options.filter((name) => optionsByName.get(normalizeText(name))?.available !== false);
-      const optionPrices = Object.fromEntries(options.map((name) => [name, optionsByName.get(normalizeText(name))?.price ?? item.optionPrices?.[name] ?? 0]));
-      const split = sauces.length && item.sauceMode === "seccionadas" ? BUSINESS.splitSauceExtra : 0;
-      const extraPrice = Object.values(optionPrices).reduce((sum, price) => sum + price, 0) + split;
+      const sauces = item.sauces.filter(
+        (name) => optionsByName.get(normalizeText(name))?.available !== false,
+      );
+      const options = item.options.filter(
+        (name) => optionsByName.get(normalizeText(name))?.available !== false,
+      );
+      const optionPrices = Object.fromEntries(
+        options.map((name) => [
+          name,
+          optionsByName.get(normalizeText(name))?.price ??
+            item.optionPrices?.[name] ??
+            0,
+        ]),
+      );
+      const split =
+        sauces.length && item.sauceMode === "seccionadas"
+          ? BUSINESS.splitSauceExtra
+          : 0;
+      const extraPrice =
+        Object.values(optionPrices).reduce((sum, price) => sum + price, 0) +
+        split;
       const unitPrice = product.price + extraPrice;
-      return [{ ...item, name: product.name, basePrice: product.price, sauces, sauceLabel: sauces.length ? `${sauces.join(" + ")} (${item.sauceMode === "mixtas" ? "revueltas" : item.sauceMode === "aparte" ? "aparte, en recipiente separado" : "por secciones"})` : "", options, optionPrices, extraPrice, unitPrice, total: unitPrice * item.qty }];
+      return [
+        {
+          ...item,
+          name: product.name,
+          basePrice: product.price,
+          sauces,
+          sauceLabel: sauces.length
+            ? `${sauces.join(" + ")} (${item.sauceMode === "mixtas" ? "revueltas" : item.sauceMode === "aparte" ? "aparte, en recipiente separado" : "por secciones"})`
+            : "",
+          options,
+          optionPrices,
+          extraPrice,
+          unitPrice,
+          total: unitPrice * item.qty,
+        },
+      ];
     });
     if (JSON.stringify(next) !== JSON.stringify(items)) {
       window.setTimeout(() => {
         setItems(next);
-        setAvailabilityNotice("Se actualizó tu pedido por cambios de disponibilidad o precio.");
+        setAvailabilityNotice(
+          "Se actualizó tu pedido por cambios de disponibilidad o precio.",
+        );
         window.setTimeout(() => setAvailabilityNotice(""), 5000);
-        if (items.length && !next.length) { setCartOpen(false); setPhase("cart"); }
+        if (items.length && !next.length) {
+          setCartOpen(false);
+          setPhase("cart");
+        }
       }, 0);
     }
   }, [catalog, catalogReady, items, setItems]);
@@ -131,13 +230,16 @@ export default function App() {
     setPicked(p);
   }, []);
 
-  const openEdit = useCallback((item: CartItem) => {
-    const p = catalog.products.find((pr) => pr.id === item.productId);
-    if (!p) return;
-    setEditing(item);
-    setPicked(p);
-    setCartOpen(false);
-  }, [catalog.products]);
+  const openEdit = useCallback(
+    (item: CartItem) => {
+      const p = catalog.products.find((pr) => pr.id === item.productId);
+      if (!p) return;
+      setEditing(item);
+      setPicked(p);
+      setCartOpen(false);
+    },
+    [catalog.products],
+  );
 
   const closePicker = useCallback(() => {
     setPicked(null);
@@ -202,15 +304,15 @@ export default function App() {
 
   const handleCheckout = (data: {
     customer: string;
-    phone: string;
     mode: DiningMode;
+    table: string;
     notes: string;
   }) => {
     const modes = new Set(items.map((i) => i.mode));
     const order: Order = {
       customer: data.customer,
-      phone: data.phone,
       mode: modes.size === 1 ? data.mode : "mixto",
+      table: data.mode === "aqui" ? data.table : "",
       notes: data.notes,
       items,
       subtotal: total,
@@ -295,8 +397,8 @@ export default function App() {
               </h1>
               <p className="hero__sub">
                 Arma tu pedido desde la web: elige tu platillo y de 1 a{" "}
-                <strong>{MAX_SAUCES} salsas</strong>, revueltas, por secciones o aparte,
-                y mándalo directo a nuestra cocina.
+                <strong>{MAX_SAUCES} salsas</strong>, revueltas, por secciones o
+                aparte, y mándalo directo a nuestra cocina.
               </p>
               <div className="hero__actions">
                 <button
@@ -437,7 +539,8 @@ export default function App() {
                 }
               >
                 <span className="saucePill__dot" />
-                {s.name}{s.available === false && <small> · Agotado</small>}
+                {s.name}
+                {s.available === false && <small> · Agotado</small>}
               </span>
             ))}
           </div>
@@ -588,13 +691,21 @@ export default function App() {
           initial={editing ?? undefined}
           sauces={catalog.sauces}
           toppings={catalog.toppings}
-          extras={catalog.extras}
+          extras={catalog.extras.filter(
+            (extra) =>
+              normalizeText(extra.name) !== "perlas explosivas" ||
+              picked.id === "soda-italiana",
+          )}
           onClose={closePicker}
           onConfirm={confirmItem}
         />
       )}
 
-      {availabilityNotice && <div className="availability-toast" role="status">{availabilityNotice}</div>}
+      {availabilityNotice && (
+        <div className="availability-toast" role="status">
+          {availabilityNotice}
+        </div>
+      )}
 
       <Cart
         open={cartOpen}

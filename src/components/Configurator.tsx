@@ -79,6 +79,7 @@ export function Configurator({
   });
   const [bump, setBump] = useState(false);
   const [shake, setShake] = useState(false);
+  const [attemptedConfirm, setAttemptedConfirm] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const allowSauces = product.sauces !== false;
@@ -176,6 +177,7 @@ export function Configurator({
   );
 
   const handleConfirm = () => {
+    setAttemptedConfirm(true);
     if (missingRequired) {
       setShake(true);
       window.setTimeout(() => setShake(false), 420);
@@ -270,14 +272,14 @@ export function Configurator({
           {/* Grupos de opciones del producto */}
           {(product.groups ?? []).map((g) => (
             <section
-              className="cfg__section"
+              className={`cfg__section ${attemptedConfirm && g.required && !(choices[g.id] ?? []).some((id) => g.choices.some((choice) => choice.id === id && choice.available !== false)) ? "is-required-missing" : ""}`}
               key={g.id}
               style={{ animationDelay: "60ms" }}
             >
               <div className="cfg__sectionHead">
                 <h3>{g.title}</h3>
                 <span className="cfg__hint">
-                  {g.max === 1 ? "Elige 1" : `Hasta ${g.max}`}
+                  {g.required ? "Obligatorio · " : ""}{g.max === 1 ? "Elige 1" : `Hasta ${g.max}`}
                 </span>
               </div>
               <div className="chips">
@@ -297,6 +299,9 @@ export function Configurator({
                   );
                 })}
               </div>
+              {attemptedConfirm && g.required && !(choices[g.id] ?? []).some((id) => g.choices.some((choice) => choice.id === id && choice.available !== false)) && (
+                <p className="cfg__requiredError">Elige una opción para agregar este producto.</p>
+              )}
             </section>
           ))}
 
@@ -333,7 +338,7 @@ export function Configurator({
           {extras.length > 0 && (
             <section className="cfg__section">
               <div className="cfg__sectionHead">
-                <h3>Extras</h3>
+                <h3>¿Agregar perlas explosivas?</h3>
               </div>
               <div className="chips">
                 {extras.map((choice) => (

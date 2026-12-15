@@ -14,6 +14,10 @@ const PRODUCT_SHEETS: { name: string; category: CategoryId }[] = [
 
 type SheetOption = OptionChoice & { available: boolean }
 
+export const DEFAULT_EXTRAS: SheetOption[] = [
+  { id: 'extra-perlas-explosivas', name: 'Perlas Explosivas', price: 10, available: true },
+]
+
 export type MenuSnapshot = {
   products: Product[]
   sauces: SheetOption[]
@@ -148,7 +152,7 @@ function parseSauces(rows: string[][]): SheetOption[] | null {
   const list: SheetOption[] = []
   for (const row of rows.slice(start)) {
     const name = row[0]?.trim()
-    if (!name || /salsas?\s*(de la casa|hasta)/i.test(name)) continue
+    if (!name || normalizeText(name).includes('salsa')) continue
     list.push({
       id: `sauce-${normalizeText(name).replace(/\s+/g, '-')}`,
       name,
@@ -179,7 +183,7 @@ function parseTypedOptions(rows: string[][]) {
       id: `option-${normalizeText(name).replace(/\s+/g, '-')}`,
       name,
       price: 0,
-      available: !isOutOfStock(row[statusColumn] ?? ''),
+      available: statusColumn < 0 || !isOutOfStock(row[statusColumn] ?? ''),
     }
     const type = normalizeText(row[typeColumn] ?? '')
     if (type === 'toppings') toppings.push(option)
@@ -190,13 +194,12 @@ function parseTypedOptions(rows: string[][]) {
 
 function parseExtras(rows: string[][]): SheetOption[] | null {
   const headerRow = rows.findIndex((row) =>
-    row.some((cell) => ['nombre', 'extra', 'opcion', 'opcion sabor'].includes(headerKey(cell))) &&
-    row.some((cell) => headerKey(cell) === 'precio') &&
-    row.some((cell) => headerKey(cell) === 'estado'),
+    row.some((cell) => ['nombre', 'extra', 'opcion', 'opcion sabor', 'bebida'].includes(headerKey(cell))) &&
+    row.some((cell) => headerKey(cell) === 'precio'),
   )
   if (headerRow < 0) return null
   const headers = rows[headerRow]
-  const nameColumn = findColumn(headers, ['nombre', 'extra', 'opcion', 'opcion sabor'])
+  const nameColumn = findColumn(headers, ['nombre', 'extra', 'opcion', 'opcion sabor', 'bebida'])
   const priceColumn = findColumn(headers, ['precio'])
   const statusColumn = findColumn(headers, ['estado'])
   const list: SheetOption[] = []
@@ -208,7 +211,7 @@ function parseExtras(rows: string[][]): SheetOption[] | null {
       id: `extra-${normalizeText(name).replace(/\s+/g, '-')}`,
       name,
       price,
-      available: !isOutOfStock(row[statusColumn] ?? ''),
+      available: statusColumn < 0 || !isOutOfStock(row[statusColumn] ?? ''),
     })
   }
   return list
@@ -259,7 +262,7 @@ export async function fetchMenuSnapshot(signal?: AbortSignal): Promise<MenuSnaps
 
   let toppings: SheetOption[] = []
   let syrups: SheetOption[] = []
-  let extras: SheetOption[] = []
+  let extras: SheetOption[] = DEFAULT_EXTRAS
   try {
     const parsed = parseTypedOptions(await readSheet('Toppings y Jarabes', signal))
     if (parsed) ({ toppings, syrups } = parsed)
@@ -267,10 +270,21 @@ export async function fetchMenuSnapshot(signal?: AbortSignal): Promise<MenuSnaps
     // Optional sheet; the existing menu remains usable without it.
   }
   try {
-    extras = parseExtras(await readSheet('Extras con Costo', signal)) ?? []
+    const parsedExtras = parseExtras(await readSheet('Extras', signal))
+    if (parsedExtras) extras = parsedExtras
+    else {
+      const legacyExtras = parseExtras(await readSheet('Extras con Costo', signal))
+      if (legacyExtras) extras = legacyExtras
+    }
   } catch {
     // Optional sheet; the existing menu remains usable without it.
   }
+
+  // La soda italiana se configura localmente con sabores; mantenla disponible
+  // aunque la pestaña de productos no incluya todavía esa fila.
+  const italianSoda = PRODUCTS.find((product) => product.id === 'soda-italiana')
+  if (italianSoda && !products.some((product) => product.id === italianSoda.id))
+    products.push(italianSoda)
 
   if (syrups.length) sauces = [...sauces, ...syrups]
   return { products, sauces, toppings, syrups, extras, loadedProductSheets, loadedSauces }

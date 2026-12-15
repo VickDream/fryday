@@ -611,7 +611,7 @@
 
 .catTabs {
   position: sticky;
-  top: 64px;
+  top: 72px;
   z-index: 50;
   display: flex;
   gap: 6px;
@@ -1414,7 +1414,7 @@
   }
 
   .catTabs {
-    top: 58px;
+    top: 66px;
   }
 }
 

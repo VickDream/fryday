@@ -206,6 +206,28 @@ export const PRODUCTS: Product[] = [
     emoji: "🧴",
     sauces: false,
   },
+  {
+    id: "soda-italiana",
+    category: "bebidas",
+    name: "Soda italiana",
+    desc: "Mango, dragon fruit o blueberry",
+    price: 45,
+    emoji: "🥤",
+    sauces: false,
+    groups: [
+      {
+        id: "sabor-soda-italiana",
+        title: "Elige tu sabor",
+        max: 1,
+        required: true,
+        choices: [
+          { id: "mango", name: "Mango", price: 0 },
+          { id: "dragon-fruit", name: "Dragon fruit", price: 0 },
+          { id: "blueberry", name: "Blueberry", price: 0 },
+        ],
+      },
+    ],
+  },
 ];
 
 /** Todas las salsas de la casa (hasta 4 por pedido). */
@@ -222,6 +244,7 @@ export const SAUCES: string[] = [
   "Capsu",
   "Valentina",
   "Botanera",
+  "Mayonesa"
 ];
 
 export const MAX_SAUCES = 4;

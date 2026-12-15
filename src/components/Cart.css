@@ -59,7 +59,11 @@
   gap: 12px;
   padding: 24px 22px 16px;
   background:
-    radial-gradient(120% 120% at 100% 0%, rgba(255, 217, 104, 0.45), transparent 55%),
+    radial-gradient(
+      120% 120% at 100% 0%,
+      rgba(255, 217, 104, 0.45),
+      transparent 55%
+    ),
     linear-gradient(135deg, var(--blue), var(--blue-deep));
   color: #fff;
   position: relative;
@@ -85,7 +89,9 @@
   background: rgba(255, 255, 255, 0.15);
   color: #fff;
   flex: none;
-  transition: background 0.2s, transform 0.32s var(--ease-spring);
+  transition:
+    background 0.2s,
+    transform 0.32s var(--ease-spring);
 }
 
 .cart__close:hover {
@@ -139,7 +145,9 @@
   background: #fff;
   border: 1.5px solid var(--cream-2);
   animation: line-in 0.42s var(--ease-out) both;
-  transition: box-shadow 0.22s, transform 0.22s;
+  transition:
+    box-shadow 0.22s,
+    transform 0.22s;
 }
 
 .line:hover {
@@ -300,7 +308,10 @@
   border-radius: 8px;
   background: #fff;
   color: var(--blue);
-  transition: background 0.18s, color 0.18s, transform 0.2s var(--ease-spring);
+  transition:
+    background 0.18s,
+    color 0.18s,
+    transform 0.2s var(--ease-spring);
 }
 
 .line__stepper button:hover {
@@ -339,7 +350,9 @@
 
 .line__del {
   color: #b9c2ce;
-  transition: color 0.2s, transform 0.25s var(--ease-spring);
+  transition:
+    color 0.2s,
+    transform 0.25s var(--ease-spring);
 }
 
 .line__del:hover {
@@ -407,11 +420,15 @@
   width: 100%;
   margin-top: 4px;
   background: linear-gradient(135deg, #1fa855, #128c43);
-  box-shadow: 0 4px 0 #0b6c32, 0 12px 24px -12px rgba(18, 140, 67, 0.8);
+  box-shadow:
+    0 4px 0 #0b6c32,
+    0 12px 24px -12px rgba(18, 140, 67, 0.8);
 }
 
 .cart__cta:hover:not(:disabled) {
-  box-shadow: 0 6px 0 #0b6c32, 0 18px 30px -14px rgba(18, 140, 67, 0.85);
+  box-shadow:
+    0 6px 0 #0b6c32,
+    0 18px 30px -14px rgba(18, 140, 67, 0.85);
 }
 
 .cart__cta:active:not(:disabled) {
@@ -521,7 +538,7 @@
   gap: 5px;
 }
 
-.field>span {
+.field > span {
   font-size: 0.78rem;
   font-weight: 800;
   color: var(--blue-ink);
@@ -534,31 +551,35 @@
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
   padding: 11px 13px;
   border-radius: 13px;
   border: 2px solid var(--cream-2);
   background: var(--cream);
-  transition: border-color 0.2s, background 0.2s;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
   resize: vertical;
 }
 
 .field input:focus,
-.field textarea:focus {
+.field textarea:focus,
+.field select:focus {
   outline: none;
   border-color: var(--blue);
   background: #fff;
 }
 
-.field.is-error input {
+.field.is-error input,
+.field.is-error select {
   border-color: var(--orange);
   background: var(--orange-soft);
   animation: sauces-shake 0.4s var(--ease-in-out);
 }
 
 @keyframes sauces-shake {
-
   0%,
   100% {
     transform: translateX(0);
@@ -638,7 +659,9 @@
   border-radius: 50%;
   color: #fff;
   background: linear-gradient(135deg, #1fa855, #128c43);
-  box-shadow: 0 0 0 10px rgba(31, 168, 85, 0.16), 0 18px 30px -16px rgba(18, 140, 67, 0.8);
+  box-shadow:
+    0 0 0 10px rgba(31, 168, 85, 0.16),
+    0 18px 30px -16px rgba(18, 140, 67, 0.8);
   animation: pop-in 0.6s var(--ease-spring) both;
 }
 
@@ -660,7 +683,7 @@
   width: 100%;
 }
 
-.done__box>div {
+.done__box > div {
   flex: 1;
   display: grid;
   gap: 3px;
@@ -682,4 +705,66 @@
 
 .done .btn {
   width: 100%;
+}
+
+
+.tablePicker {
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 12px;
+  border: 1px solid #ecdcc8;
+  border-radius: 16px;
+  background: #f8eee2;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.tablePicker legend {
+  padding: 0;
+  color: #9b7558;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.tablePicker__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.tablePicker__option {
+  min-height: 38px;
+  border: 1px solid #ead6c1;
+  border-radius: 11px;
+  background: #fffdf9;
+  color: var(--blue-ink);
+  font-size: 0.9rem;
+  font-weight: 900;
+  transition: transform 0.18s var(--ease-spring), border-color 0.18s, background 0.18s, color 0.18s;
+}
+
+.tablePicker__option:hover {
+  transform: translateY(-2px);
+  border-color: var(--orange);
+}
+
+.tablePicker__option.is-active {
+  border-color: var(--orange);
+  background: linear-gradient(145deg, #d86143, #a9412c);
+  color: #fff;
+  box-shadow: 0 3px 0 rgba(125, 48, 32, 0.14);
+}
+
+.tablePicker.is-error {
+  border-color: var(--orange);
+  background: var(--orange-soft);
+  animation: sauces-shake 0.4s var(--ease-in-out);
+}
+
+@media (max-width: 380px) {
+  .tablePicker__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }

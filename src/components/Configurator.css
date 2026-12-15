@@ -164,6 +164,13 @@
   animation: cfg-sec 500ms var(--ease-out) both;
 }
 
+.cfg__requiredError {
+  margin-top: 8px;
+  color: #a53b24;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 @keyframes cfg-sec {
   from {
     opacity: 0;
